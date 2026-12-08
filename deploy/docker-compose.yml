@@ -3,7 +3,7 @@
 name: simplex
 services:
   smp-server:
-    image: ghcr.io/ranupaners-arch/simplex-smp-server:latest
+    image: ghcr.io/ranupaners-arch/simplexmq-smp-server:latest
     network_mode: host   # port 5223; mengikuti ufw (published port Docker akan bypass ufw)
     environment:
       WEB_MANUAL: "1"
@@ -14,7 +14,7 @@ services:
       - ./smp_state:/var/opt/simplex
     restart: unless-stopped
   xftp-server:
-    image: ghcr.io/ranupaners-arch/simplex-xftp-server:latest
+    image: ghcr.io/ranupaners-arch/simplexmq-xftp-server:latest
     network_mode: host   # port 5443 (diubah dari default 443 supaya tidak bentrok Nginx)
     environment:
       ADDR: "${XFTP_ADDR}"

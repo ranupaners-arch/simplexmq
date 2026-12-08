@@ -6,8 +6,8 @@ Relay pribadi: SMP (pesan) di `smp.kukerjain.dev:5223` dan XFTP (file/foto/voice
 
 1. Push ke `main` (atau jalankan manual lewat **Actions → deploy → Run workflow**).
 2. Job `build` mem-build image dari `Dockerfile` di repo ini (build-arg `APP` dan `APP_PORT`, sama seperti workflow resmi), lalu push ke GHCR:
-   - `ghcr.io/ranupaners-arch/simplex-smp-server:{sha,latest}`
-   - `ghcr.io/ranupaners-arch/simplex-xftp-server:{sha,latest}`
+   - `ghcr.io/ranupaners-arch/simplexmq-smp-server:{sha,latest}`
+   - `ghcr.io/ranupaners-arch/simplexmq-xftp-server:{sha,latest}`
 3. Job `deploy` SSH ke VPS dan menjalankan `docker compose pull && docker compose up -d` di `/opt/simplex`. Tidak ada build di VPS.
 
 ## Di VPS
