@@ -50,6 +50,7 @@ import Simplex.Messaging.Client.Agent
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Notifications.Protocol
 import Simplex.Messaging.Notifications.Server.Push.APNS
+import Simplex.Messaging.Notifications.Server.Push.FCM
 import Simplex.Messaging.Notifications.Server.Stats
 import Simplex.Messaging.Notifications.Server.Store.Postgres
 import Simplex.Messaging.Notifications.Server.Store.Types
@@ -81,6 +82,7 @@ data NtfServerConfig = NtfServerConfig
     pushQSize :: Natural,
     smpAgentCfg :: SMPClientAgentConfig,
     apnsConfig :: APNSPushClientConfig,
+    fcmConfig :: FCMPushClientConfig,
     allowTestPushProvider :: Bool,
     subsBatchSize :: Int,
     inactiveClientExpiration :: Maybe ExpirationConfig,
@@ -121,14 +123,14 @@ data NtfEnv = NtfEnv
   }
 
 newNtfServerEnv :: NtfServerConfig -> IO NtfEnv
-newNtfServerEnv config@NtfServerConfig {pushQSize, smpAgentCfg, apnsConfig, dbStoreConfig, ntfCredentials, useServiceCreds} = do
+newNtfServerEnv config@NtfServerConfig {pushQSize, smpAgentCfg, apnsConfig, fcmConfig, dbStoreConfig, ntfCredentials, useServiceCreds} = do
   random <- C.newRandom
   store <- newNtfDbStore dbStoreConfig
   tlsServerCreds <- loadServerCredential ntfCredentials
   XV.Fingerprint fp <- loadFingerprint ntfCredentials
   let dbService = if useServiceCreds then Just $ mkDbService random store else Nothing
   subscriber <- newNtfSubscriber smpAgentCfg dbService random
-  pushServer <- newNtfPushServer pushQSize apnsConfig
+  pushServer <- newNtfPushServer pushQSize apnsConfig fcmConfig
   serverStats <- newNtfServerStats =<< getCurrentTime
   pure NtfEnv {config, subscriber, pushServer, store, random, tlsServerCreds, serverIdentity = C.KeyHash fp, serverStats}
   where
@@ -179,7 +181,8 @@ data NtfPushServer = NtfPushServer
     pushQSize :: Natural,
     pushClients :: TMap PushProvider PushClientVar,
     pushClientSeq :: TVar Int,
-    apnsConfig :: APNSPushClientConfig
+    apnsConfig :: APNSPushClientConfig,
+    fcmConfig :: FCMPushClientConfig
   }
 
 data PushWorker = PushWorker
@@ -192,13 +195,13 @@ type PushWorkerVar = SessionVar PushWorker
 -- The Either communicates client-creation failure from the winner to the waiters.
 type PushClientVar = SessionVar (Either E.SomeException PushProviderClient)
 
-newNtfPushServer :: Natural -> APNSPushClientConfig -> IO NtfPushServer
-newNtfPushServer pushQSize apnsConfig = do
+newNtfPushServer :: Natural -> APNSPushClientConfig -> FCMPushClientConfig -> IO NtfPushServer
+newNtfPushServer pushQSize apnsConfig fcmConfig = do
   pushWorkers <- TM.emptyIO
   pushWorkerSeq <- newTVarIO 0
   pushClients <- TM.emptyIO
   pushClientSeq <- newTVarIO 0
-  pure NtfPushServer {pushWorkers, pushWorkerSeq, pushQSize, pushClients, pushClientSeq, apnsConfig}
+  pure NtfPushServer {pushWorkers, pushWorkerSeq, pushQSize, pushClients, pushClientSeq, apnsConfig, fcmConfig}
 
 -- | Single-flight access to the per-provider push client with bounded retry.
 -- The returned PushClientVar is the handle retryDeliver passes to removeSessVar to evict
@@ -216,10 +219,12 @@ getPushClient s@NtfPushServer {apnsConfig = APNSPushClientConfig {reconnectInter
         | otherwise -> E.throwIO e
 
 newPushClient :: NtfPushServer -> PushProvider -> PushClientVar -> IO (PushProviderClient, PushClientVar)
-newPushClient NtfPushServer {pushClients, apnsConfig} pp v = do
-  r <- E.try $ case apnsProviderHost pp of
-    Nothing -> pure $ \_ _ -> pure ()
-    Just host -> apnsPushProviderClient <$> createAPNSPushClient host apnsConfig
+newPushClient NtfPushServer {pushClients, apnsConfig, fcmConfig} pp v = do
+  r <- E.try $ case pp of
+    PPFcm -> fcmPushProviderClient <$> createFCMPushClient fcmConfig
+    _ -> case apnsProviderHost pp of
+      Nothing -> pure $ \_ _ -> pure ()
+      Just host -> apnsPushProviderClient <$> createAPNSPushClient host apnsConfig
   atomically $ do
     putTMVar (sessionVar v) r
     case r of
