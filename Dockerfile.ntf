@@ -1,0 +1,53 @@
+# syntax=docker/dockerfile:1.7.0-labs
+# bubuLand: image ntf-server (server notifikasi dengan provider push FCM).
+# Sama dengan Dockerfile root, ditambah flag server_postgres dan libpq (ntf-server memakai PostgreSQL).
+ARG TAG=24.04
+
+FROM ubuntu:${TAG} AS build
+
+RUN apt-get update && apt-get install -y curl git build-essential libgmp3-dev zlib1g-dev llvm-18 llvm-18-dev libnuma-dev libssl-dev libpq-dev pkg-config
+
+ENV BOOTSTRAP_HASKELL_GHC_VERSION=9.6.3
+ENV BOOTSTRAP_HASKELL_CABAL_VERSION=3.12.1.0
+ENV BOOTSTRAP_HASKELL_INSTALL_NO_STACK=true
+ENV BOOTSTRAP_HASKELL_INSTALL_NO_STACK_HOOK=true
+
+RUN curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | BOOTSTRAP_HASKELL_NONINTERACTIVE=1 sh
+
+ENV PATH="/root/.cabal/bin:/root/.ghcup/bin:$PATH"
+
+RUN ghcup set ghc "${BOOTSTRAP_HASKELL_GHC_VERSION}" && \
+    ghcup set cabal "${BOOTSTRAP_HASKELL_CABAL_VERSION}"
+
+COPY apps /project/apps/
+COPY cbits /project/cbits/
+COPY src /project/src/
+COPY cabal.project Setup.hs simplexmq.cabal LICENSE /project
+
+WORKDIR /project
+
+RUN cabal update
+RUN cabal build -fserver_postgres exe:ntf-server
+
+COPY scripts /project/scripts/
+
+RUN mkdir /final
+WORKDIR /final
+
+RUN bin="$(find /project/dist-newstyle -name ntf-server -type f -executable)" && \
+    mv "$bin" ./ && \
+    strip ./ntf-server && \
+    mv /project/scripts/docker/entrypoint-ntf-server ./entrypoint
+
+FROM ubuntu:${TAG}
+
+# ca-certificates: HTTPS ke Google (OAuth dan FCM)
+RUN apt-get update && apt-get install -y openssl libnuma-dev libpq5 ca-certificates && rm -rf /var/lib/apt/lists/*
+
+COPY --from=build /final /usr/local/bin/
+
+EXPOSE 5226
+
+STOPSIGNAL SIGINT
+
+ENTRYPOINT [ "/usr/local/bin/entrypoint" ]

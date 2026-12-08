@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+# bubuLand: entrypoint ntf-server.
+# ADDR    = domain server (dipakai di alamat ntf://), wajib saat pertama kali
+# DB_CONN = koneksi PostgreSQL, mis. postgresql://ntf:password@db/ntf_server_store, wajib saat pertama kali
+# PORT    = port TLS (bawaan 5226)
+# FCM_SERVICE_ACCOUNT_FILE = path file service account Google di dalam container
+set -eu
+
+confd='/etc/opt/simplex-notifications'
+
+if [ ! -f "${confd}/ntf-server.ini" ]; then
+  : "${ADDR:?Please specify ADDR environment variable}"
+  : "${DB_CONN:?Please specify DB_CONN environment variable}"
+  ntf-server init --fqdn "${ADDR}" --database "${DB_CONN}"
+  sed -i "s/^port = 443$/port = ${PORT:-5226}/" "${confd}/ntf-server.ini"
+fi
+
+exec ntf-server start
