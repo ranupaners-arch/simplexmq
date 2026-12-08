@@ -1,0 +1,27 @@
+# Salinan /opt/simplex/docker-compose.yml di VPS (tanpa secret).
+# Nilai ${...} diambil dari /opt/simplex/.env yang hanya ada di VPS.
+name: simplex
+services:
+  smp-server:
+    image: ghcr.io/ranupaners-arch/simplex-smp-server:latest
+    network_mode: host   # port 5223; mengikuti ufw (published port Docker akan bypass ufw)
+    environment:
+      WEB_MANUAL: "1"
+      ADDR: "${SMP_ADDR}"
+      PASS: "${SMP_PASS}"
+    volumes:
+      - ./smp_configs:/etc/opt/simplex
+      - ./smp_state:/var/opt/simplex
+    restart: unless-stopped
+  xftp-server:
+    image: ghcr.io/ranupaners-arch/simplex-xftp-server:latest
+    network_mode: host   # port 5443 (diubah dari default 443 supaya tidak bentrok Nginx)
+    environment:
+      ADDR: "${XFTP_ADDR}"
+      QUOTA: "${XFTP_QUOTA}"
+      PASS: "${XFTP_PASS}"
+    volumes:
+      - ./xftp_configs:/etc/opt/simplex-xftp
+      - ./xftp_state:/var/opt/simplex-xftp
+      - ./xftp_files:/srv/xftp
+    restart: unless-stopped
