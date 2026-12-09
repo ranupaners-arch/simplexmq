@@ -475,7 +475,8 @@ setTokenActive st tkn@NtfTknRec {ntfTknId, token = DeviceToken pp ppToken} =
 withPeriodicNtfTokens :: NtfPostgresStore -> Int64 -> (NtfTknRec -> IO ()) -> IO Int
 withPeriodicNtfTokens st now notify =
   fmap (fromRight 0) $ withDB' "withPeriodicNtfTokens" st $ \db ->
-    DB.fold db (ntfTknQuery <> " WHERE status = ? AND cron_interval != 0 AND (cron_sent_at + cron_interval * 60) < ?") (NTActive, now) 0 $ \ !n row -> do
+    -- bubuLand: token FCM juga mendapat push "cek pesan" berkala sebagai cadangan kalau push pesan gagal sampai
+    DB.fold db (ntfTknQuery <> " WHERE status = ? AND cron_interval != 0 AND (COALESCE(cron_sent_at, CASE WHEN push_provider = 'fcm' THEN 0 END) + cron_interval * 60) < ?") (NTActive, now) 0 $ \ !n row -> do
       notify (rowToNtfTkn row) $> (n + 1)
 
 updateTokenCronSentAt :: NtfPostgresStore -> NtfTokenId -> Int64 -> IO (Either ErrorType ())
